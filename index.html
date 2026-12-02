@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Golf League Scorer</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --accent:#22c55e; --text:#f1f5f9; --muted:#94a3b8; --border:#334155; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); padding:12px; padding-bottom:80px; }
+  h1 { font-size:1.4rem; margin:0 0 12px; text-align:center; color:var(--accent); }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; overflow-x:auto; }
+  .tab { flex:0 0 auto; padding:10px 16px; background:var(--card); border:1px solid var(--border); border-radius:20px; cursor:pointer; }
+  .tab.active { background:var(--accent); color:#000; font-weight:600; }
+  .panel { display:none; } .panel.active { display:block; }
+  .card { background:var(--card); border-radius:12px; padding:14px; margin-bottom:12px; border:1px solid var(--border); }
+  input { width:100%; padding:12px; border-radius:8px; border:1px solid var(--border); background:#0f172a; color:var(--text); margin-bottom:10px; }
+  button { background:var(--accent); color:#000; border:none; padding:12px 20px; border-radius:8px; font-weight:600; width:100%; margin-top:8px; cursor:pointer; }
+  button.secondary { background:#334155; color:var(--text); }
+  table { width:100%; border-collapse:collapse; }
+  th,td { padding:10px 6px; text-align:center; border-bottom:1px solid var(--border); }
+  .note { font-size:0.8rem; color:var(--muted); }
+  .week-selector { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .week-selector button { width:auto; margin:0; }
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <h1>⛳ Golf League Scorer</h1>
+  <div class="card" style="max-width:400px; margin:40px auto;">
+    <h3>Login</h3>
+    <input type="text" id="login-user" placeholder="Username">
+    <input type="password" id="login-pass" placeholder="Password">
+    <button onclick="doLogin()">Login</button>
+    <p class="note" id="login-msg"></p>
+    <p class="note">golfer1 / pass1 … golfer7 / pass7<br>admin / admin</p>
+  </div>
+</div>
+
+<div id="app" style="display:none;">
+  <h1>⛳ Golf League <span id="who" style="font-size:0.75rem;color:#94a3b8;"></span>
+    <button onclick="logout()" style="float:right;width:auto;padding:6px 12px;font-size:0.8rem;">Logout</button>
+  </h1>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="home">Home</div>
+    <div class="tab" data-tab="scores">Enter Scores</div>
+    <div class="tab" data-tab="prior">Prior Year</div>
+    <div class="tab" data-tab="setup">Setup</div>
+  </div>
+
+  <div id="home" class="panel active">
+    <div class="card">
+      <h3 style="margin-top:0">League Overview</h3>
+      <div id="home-table"></div>
+      <button class="secondary" onclick="loadHome()">Refresh</button>
+    </div>
+  </div>
+
+  <div id="scores" class="panel">
+    <div class="card">
+      <div class="week-selector">
+        <button class="secondary" onclick="changeWeek(-1)">◀</button>
+        <div id="week-label" style="flex:1;text-align:center;font-weight:600;">Week 1</div>
+        <button class="secondary" onclick="changeWeek(1)">▶</button>
+      </div>
+      <div id="score-inputs"></div>
+      <button onclick="saveScores()">Save My Score</button>
+    </div>
+  </div>
+
+  <div id="prior" class="panel">
+    <div class="card">
+      <h3>Prior Year Scores (Admin only)</h3>
+      <div id="prior-inputs"></div>
+      <button onclick="savePrior()">Save Prior Year</button>
+    </div>
+  </div>
+
+  <div id="setup" class="panel">
+    <div class="card">
+      <h3>Golfer Names (Admin only)</h3>
+      <div id="name-inputs"></div>
+      <button onclick="saveNames()">Save Names</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let me = null;
+let currentWeek = 1;
+let golfers = [];
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  if (res.status === 401) { showLogin(); throw new Error('auth'); }
+  return res.json();
+}
+
+function showLogin() {
+  document.getElementById('login-screen').style.display = 'block';
+  document.getElementById('app').style.display = 'none';
+}
+
+async function doLogin() {
+  const username = document.getElementById('login-user').value;
+  const password = document.getElementById('login-pass').value;
+  try {
+    const r = await api('/api/login', { method: 'POST', body: { username, password } });
+    if (r.ok) {
+      me = r;
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      document.getElementById('who').textContent = '— ' + (me.is_admin ? 'Admin' : 'Golfer ' + (me.golfer_index + 1));
+      await loadAll();
+    }
+  } catch (e) {
+    document.getElementById('login-msg').textContent = 'Invalid login';
+  }
+}
+
+async function logout() {
+  await api('/api/logout', { method: 'POST' });
+  showLogin();
+}
+
+async function loadAll() {
+  golfers = await api('/api/golfers');
+  await loadHome();
+  await loadPrior();
+  renderNames();
+  await loadWeek();
+}
+
+async function loadHome() {
+  const data = await api('/api/standings');
+  let html = '<table><tr><th>Golfer</th><th>Total Points</th><th>Current Avg</th></tr>';
+  data.forEach(r => {
+    html += `<tr><td style="text-align:left;font-weight:600">${r.name}</td><td>${r.total}</td><td>${r.current_average ?? '—'}</td></tr>`;
+  });
+  document.getElementById('home-table').innerHTML = html + '</table>';
+}
+
+async function loadWeek() {
+  document.getElementById('week-label').textContent = 'Week ' + currentWeek;
+  const scores = await api('/api/scores/' + currentWeek);
+  const el = document.getElementById('score-inputs');
+  el.innerHTML = golfers.map((g, i) => {
+    const can = me.is_admin || i === me.golfer_index;
+    return `<label>${g.name} ${can ? '' : '(locked)'}</label>
+      <input type="number" value="${scores[i] || ''}" ${can ? '' : 'disabled'}
+        onchange="this.dataset.val=this.value" data-idx="${i}">`;
+  }).join('');
+}
+
+function changeWeek(d) {
+  currentWeek = Math.max(1, currentWeek + d);
+  loadWeek();
+}
+
+async function saveScores() {
+  const inputs = document.querySelectorAll('#score-inputs input');
+  const scores = Array(7).fill('');
+  inputs.forEach(inp => {
+    const i = parseInt(inp.dataset.idx);
+    scores[i] = inp.value;
+  });
+  await api('/api/scores/' + currentWeek, { method: 'POST', body: { scores } });
+  alert('Saved');
+  loadHome();
+}
+
+async function loadPrior() {
+  const prior = await api('/api/prior');
+  const el = document.getElementById('prior-inputs');
+  el.innerHTML = golfers.map((g, i) => `
+    <div style="margin-bottom:12px">
+      <strong>${g.name}</strong>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+        ${(prior[i] || []).map((s, j) => `<input type="number" value="${s || ''}" data-g="${i}" data-j="${j}">`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function savePrior() {
+  if (!me.is_admin) { alert('Admin only'); return; }
+  const data = {};
+  document.querySelectorAll('#prior-inputs input').forEach(inp => {
+    const g = inp.dataset.g, j = inp.dataset.j;
+    if (!data[g]) data[g] = Array(10).fill('');
+    data[g][j] = inp.value;
+  });
+  await api('/api/prior', { method: 'POST', body: data });
+  alert('Prior year saved');
+  loadHome();
+}
+
+function renderNames() {
+  document.getElementById('name-inputs').innerHTML = golfers.map((g, i) =>
+    `<input type="text" value="${g.name}" data-i="${i}">`
+  ).join('');
+}
+
+async function saveNames() {
+  if (!me.is_admin) { alert('Admin only'); return; }
+  const names = Array.from(document.querySelectorAll('#name-inputs input')).map(i => i.value);
+  await api('/api/golfers', { method: 'POST', body: { names } });
+  alert('Names saved');
+  loadAll();
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById(t.dataset.tab).classList.add('active');
+  };
+});
+</script>
+</body>
+</html>
