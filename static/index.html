@@ -35,7 +35,7 @@
     <input type="password" id="login-pass" placeholder="Password">
     <button onclick="doLogin()">Login</button>
     <p class="note" id="login-msg"></p>
-    <p class="note">golfer1 / pass1 … golfer7 / pass7<br>admin / admin</p>
+    <p class="note">kim / Kim1 &nbsp; denny / Denny1 &nbsp; kevin / Kevin1<br>vince / Vince1 &nbsp; josh / Josh1 &nbsp; nick / Nick1 &nbsp; chris / Chris1<br>admin / admin</p>
   </div>
 </div>
 
@@ -49,6 +49,7 @@
     <div class="tab" data-tab="scores">Enter Scores</div>
     <div class="tab" data-tab="prior">Prior Year</div>
     <div class="tab" data-tab="setup">Setup</div>
+    <div class="tab" data-tab="password">Password</div>
   </div>
 
   <div id="home" class="panel active">
@@ -84,6 +85,17 @@
       <h3>Golfer Names (Admin only)</h3>
       <div id="name-inputs"></div>
       <button onclick="saveNames()">Save Names</button>
+    </div>
+  </div>
+
+  <div id="password" class="panel">
+    <div class="card">
+      <h3>Change Password</h3>
+      <input type="password" id="old-pass" placeholder="Current password">
+      <input type="password" id="new-pass" placeholder="New password (min 4 characters)">
+      <input type="password" id="new-pass2" placeholder="Confirm new password">
+      <button onclick="changePassword()">Change Password</button>
+      <p class="note" id="pass-msg"></p>
     </div>
   </div>
 </div>
@@ -209,7 +221,32 @@ function renderNames() {
   ).join('');
 }
 
-async function saveNames() {
+async function changePassword() {
+  const old_password = document.getElementById('old-pass').value;
+  const new_password = document.getElementById('new-pass').value;
+  const confirm = document.getElementById('new-pass2').value;
+  const msg = document.getElementById('pass-msg');
+  if (new_password !== confirm) {
+    msg.textContent = 'New passwords do not match';
+    return;
+  }
+  try {
+    const r = await api('/api/change-password', {
+      method: 'POST',
+      body: { old_password, new_password }
+    });
+    if (r.ok) {
+      msg.textContent = 'Password changed successfully';
+      document.getElementById('old-pass').value = '';
+      document.getElementById('new-pass').value = '';
+      document.getElementById('new-pass2').value = '';
+    } else {
+      msg.textContent = r.error || 'Failed to change password';
+    }
+  } catch (e) {
+    msg.textContent = 'Error changing password';
+  }
+}
   if (!me.is_admin) { alert('Admin only'); return; }
   const names = Array.from(document.querySelectorAll('#name-inputs input')).map(i => i.value);
   await api('/api/golfers', { method: 'POST', body: { names } });
