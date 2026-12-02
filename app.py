@@ -42,12 +42,10 @@ def init_db():
         score REAL,
         PRIMARY KEY (week, golfer_id)
     )''')
-    # Seed default golfers and users if empty
     c.execute('SELECT COUNT(*) FROM golfers')
     if c.fetchone()[0] == 0:
         for i in range(7):
             c.execute('INSERT INTO golfers (id, name) VALUES (?, ?)', (i, f'Golfer {i+1}'))
-        # Default users
         users = [
             ('golfer1', 'pass1', 0, 0),
             ('golfer2', 'pass2', 1, 0),
@@ -143,7 +141,7 @@ def get_prior():
 def save_prior():
     if not session.get('is_admin'):
         return jsonify({'error': 'Admin only'}), 403
-    data = request.json  # {golfer_id: [scores]}
+    data = request.json
     conn = get_db()
     for gid, scores in data.items():
         for idx, sc in enumerate(scores[:10]):
@@ -176,7 +174,7 @@ def save_week(week):
     conn = get_db()
     for i, sc in enumerate(scores[:7]):
         if not is_admin and i != my_index:
-            continue  # skip others
+            continue
         if sc == '' or sc is None:
             conn.execute('DELETE FROM weekly_scores WHERE week=? AND golfer_id=?', (week, i))
         else:
@@ -200,11 +198,9 @@ def standings():
 
     def get_avg_for_week(gid, week):
         prev = []
-        # prior year
         for s in prior.get(gid, []):
             if s is not None:
                 prev.append(s)
-        # current year before this week
         for w in sorted(all_scores.keys()):
             if w >= week:
                 break
@@ -237,7 +233,6 @@ def standings():
                     h2h += 0.5
             totals[i] += avg_pt + h2h
 
-    # current averages (for next week)
     next_week = max(weeks) + 1 if weeks else 1
     result = []
     for i, g in enumerate(golfers):
@@ -251,6 +246,6 @@ def standings():
     return jsonify(result)
 
 if __name__ == '__main__':
-   os.makedirs('static', exist_ok=True)
+    os.makedirs('static', exist_ok=True)
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
