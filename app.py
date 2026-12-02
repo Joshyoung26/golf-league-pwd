@@ -42,18 +42,21 @@ def init_db():
         score REAL,
         PRIMARY KEY (week, golfer_id)
     )''')
+    # Seed default golfers and users if empty
     c.execute('SELECT COUNT(*) FROM golfers')
     if c.fetchone()[0] == 0:
-        for i in range(7):
-            c.execute('INSERT INTO golfers (id, name) VALUES (?, ?)', (i, f'Golfer {i+1}'))
+        names = ['Kim', 'Denny', 'Kevin', 'Vince', 'Josh', 'Nick', 'Chris']
+        for i, name in enumerate(names):
+            c.execute('INSERT INTO golfers (id, name) VALUES (?, ?)', (i, name))
+        # Default users: username lowercase, password = Name1
         users = [
-            ('golfer1', 'pass1', 0, 0),
-            ('golfer2', 'pass2', 1, 0),
-            ('golfer3', 'pass3', 2, 0),
-            ('golfer4', 'pass4', 3, 0),
-            ('golfer5', 'pass5', 4, 0),
-            ('golfer6', 'pass6', 5, 0),
-            ('golfer7', 'pass7', 6, 0),
+            ('kim', 'Kim1', 0, 0),
+            ('denny', 'Denny1', 1, 0),
+            ('kevin', 'Kevin1', 2, 0),
+            ('vince', 'Vince1', 3, 0),
+            ('josh', 'Josh1', 4, 0),
+            ('nick', 'Nick1', 5, 0),
+            ('chris', 'Chris1', 6, 0),
             ('admin', 'admin', -1, 1),
         ]
         for u, p, idx, adm in users:
@@ -93,9 +96,24 @@ def login():
         })
     return jsonify({'ok': False, 'error': 'Invalid login'}), 401
 
-@app.route('/api/logout', methods=['POST'])
-def logout():
-    session.clear()
+@app.route('/api/change-password', methods=['POST'])
+def change_password():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Login required'}), 401
+    data = request.json
+    old_pass = data.get('old_password', '')
+    new_pass = data.get('new_password', '')
+    if not new_pass or len(new_pass) < 4:
+        return jsonify({'error': 'New password must be at least 4 characters'}), 400
+    conn = get_db()
+    user = conn.execute('SELECT * FROM users WHERE id = ?', (session['user_id'],)).fetchone()
+    if not user or user['password_hash'] != hash_pass(old_pass):
+        conn.close()
+        return jsonify({'error': 'Current password is incorrect'}), 400
+    conn.execute('UPDATE users SET password_hash = ? WHERE id = ?',
+                 (hash_pass(new_pass), session['user_id']))
+    conn.commit()
+    conn.close()
     return jsonify({'ok': True})
 
 @app.route('/api/me')
@@ -141,7 +159,7 @@ def get_prior():
 def save_prior():
     if not session.get('is_admin'):
         return jsonify({'error': 'Admin only'}), 403
-    data = request.json
+    data = request.json  # {golfer_id: [scores]}
     conn = get_db()
     for gid, scores in data.items():
         for idx, sc in enumerate(scores[:10]):
@@ -174,7 +192,7 @@ def save_week(week):
     conn = get_db()
     for i, sc in enumerate(scores[:7]):
         if not is_admin and i != my_index:
-            continue
+            continue  # skip others
         if sc == '' or sc is None:
             conn.execute('DELETE FROM weekly_scores WHERE week=? AND golfer_id=?', (week, i))
         else:
@@ -198,9 +216,11 @@ def standings():
 
     def get_avg_for_week(gid, week):
         prev = []
+        # prior year
         for s in prior.get(gid, []):
             if s is not None:
                 prev.append(s)
+        # current year before this week
         for w in sorted(all_scores.keys()):
             if w >= week:
                 break
@@ -233,6 +253,7 @@ def standings():
                     h2h += 0.5
             totals[i] += avg_pt + h2h
 
+    # current averages (for next week)
     next_week = max(weeks) + 1 if weeks else 1
     result = []
     for i, g in enumerate(golfers):
