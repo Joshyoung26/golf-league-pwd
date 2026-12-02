@@ -9,7 +9,7 @@ app = Flask(__name__, static_folder='static')
 app.secret_key = 'golf-league-secret-change-me'
 CORS(app)
 
-DB = 'golf_league.db'
+DB = 'golf_league_v2.db'
 
 def get_db():
     conn = sqlite3.connect(DB)
